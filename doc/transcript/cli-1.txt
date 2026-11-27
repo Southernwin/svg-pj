@@ -1,0 +1,11 @@
+# 基础会话（Phase1 §6 兼容；用于 code/config 双装配逐字节一致比较，须禁用新增插件对照 final）
+init 800 600
+create rect r1 10 10 100 50 red
+create circle c1 200 200 30 blue
+move r1 5 5
+scale r1 2
+set r1 fill green
+group g1 r1 c1
+tree
+show r1
+undo

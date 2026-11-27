@@ -1,0 +1,8 @@
+# 新增命令会话（stats 独立于文档状态；dir 依赖真实工作目录，逐字节比较须固定临时工作目录）
+init 400 300
+create rect a1 0 0 10 10
+create rect a2 0 0 10 10
+create circle b1 0 0 5
+group g1 a1 a2
+stats
+dir

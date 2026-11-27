@@ -1,0 +1,9 @@
+# Phase1 §6.1 版本 B 的 box 会话（需装 box 插件）
+init 800 600
+create box n1 120 100 160 60 "开始"
+create rect r1 300 300 50 50
+create box n2 10 10 80 40 "处理数据" in svg
+set n1 fill #f5a623
+set n1 label "处理数据 v2"
+tree
+show n1

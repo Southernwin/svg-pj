@@ -36,7 +36,7 @@ function coerce(tag, attrs) {
 function buildShape(tag, attrs, inner, children, ctx, warnings) {
     const id = attrs.id || genId(tag);
     const kind = attrs['data-kind'] || tag;
-    // Container-like: <g>, or a custom shape serialized as its own tag with children
+    // 容器：普通 <g>、带 data-kind 的自定义容器、或有子节点的标签。
     if (tag === 'g' || attrs['data-kind'] !== undefined || children.length > 0) {
         const provider = ctx.shapes.get(kind);
         if (provider && provider.fromParsed) {
@@ -44,11 +44,18 @@ function buildShape(tag, attrs, inner, children, ctx, warnings) {
             if (s)
                 return s;
         }
-        const g = new Group_1.Group(id, attrs['data-kind'] || (tag === 'g' ? 'g' : tag));
+        // 读回降级：装了插件时 kind 保留（box 等），未装时降级为普通 g 并警告；不产生不完整 box 对象。
+        if (provider && provider.fromParsed) {
+            // 插件在但读回失败（缺子部件/类型错误，fromParsed 抛错）：保持原文档语义，降级为普通 g 并警告。
+        }
+        const degrade = attrs['data-kind'] !== undefined && !(provider && provider.fromParsed);
+        if (degrade)
+            warnings.push(`warning: unknown shape kind "${kind}" (id=${id}) degraded to plain group`);
+        const g = new Group_1.Group(id, degrade ? 'g' : (attrs['data-kind'] || (tag === 'g' ? 'g' : tag)));
         g.children = children;
         return g;
     }
-    // Primitive shape
+    // 基础图形
     const provider = ctx.shapes.get(kind);
     if (provider && provider.fromParsed) {
         const s = provider.fromParsed({ tag, attrs, text: inner, children });

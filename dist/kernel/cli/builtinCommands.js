@@ -54,6 +54,11 @@ class C {
     affectsDocument() { return this.affects; }
     run(ctx, args) { this.fn(ctx, args); }
 }
+// box 不变量：任何 box 的必需子部件（直接父是 kind='box' 的容器）不得被普通命令删除或移出。
+function boxPartBlocked(root, id) {
+    const parent = root.findParent(id);
+    return !!(parent && parent instanceof Group_1.Group && parent.kind === 'box');
+}
 const HELP = 'Commands: init, read, save, canvas, create, delete, move, scale, set, group, ungroup, addto, front, back, tree, show, undo, redo, help, exit';
 exports.BUILTIN_COMMANDS = [
     new C('help', false, (ctx) => ctx.out(HELP), 'list available commands'),
@@ -97,7 +102,6 @@ exports.BUILTIN_COMMANDS = [
         const shapeArgs = a.slice(3, inIdx !== -1 ? inIdx : undefined);
         const provider = ctx.shapes.get(type);
         const shape = provider.create(rawId, shapeArgs);
-        // 检查整棵新增子树的 id 与文档已有 id 是否冲突（box 等有子部件的图形适用）
         if (shape instanceof Group_1.Group) {
             const newIds = shape.allIds();
             const existing = new Set(root.allIds());
@@ -112,12 +116,16 @@ exports.BUILTIN_COMMANDS = [
     }, 'create <type> <id> [params...] [in <parent>]'),
     new C('delete', true, (ctx, a) => {
         const shape = ctx.doc.root.find(a[1]);
-        if (shape) {
-            ctx.doc.execute(new txnCommands_1.DeleteCommand(ctx.doc.root, shape));
-            ctx.out(`${a[1]} deleted`);
-        }
-        else
+        if (!shape) {
             ctx.out(`error: no such shape: ${a[1]}`);
+            return;
+        }
+        if (boxPartBlocked(ctx.doc.root, a[1])) {
+            ctx.out(`error: cannot delete box part: ${a[1]}`);
+            return;
+        }
+        ctx.doc.execute(new txnCommands_1.DeleteCommand(ctx.doc.root, shape));
+        ctx.out(`${a[1]} deleted`);
     }, 'delete <id>'),
     new C('move', true, (ctx, a) => {
         const shape = ctx.doc.root.find(a[1]);
@@ -147,7 +155,6 @@ exports.BUILTIN_COMMANDS = [
         }
         const attr = a[2];
         const value = (a[3] ?? '').replace(/"/g, '');
-        // 1) 优先走已注册的属性处理器（领域语义）
         const handlers = ctx.attributes.matching(ctx, a[1], attr);
         if (handlers.length > 0) {
             if (handlers.length > 1 && (handlers[0].priority ?? 100) === (handlers[1].priority ?? 100)) {
@@ -160,19 +167,19 @@ exports.BUILTIN_COMMANDS = [
                 handler.apply(ctx, a[1], attr, value);
             }
             catch (e) {
-                ctx.doc.restore(before); // 回滚，文档与 undo 历史保持执行前状态
+                ctx.doc.restore(before);
                 ctx.out(`error: ${e.message}`);
                 return;
             }
             const after = ctx.doc.snapshot();
-            ctx.doc.execute(new txnCommands_1.MementoSetCommand(ctx.doc, before, after)); // 一次 set 一个 undo 单元
+            ctx.doc.execute(new txnCommands_1.MementoSetCommand(ctx.doc, before, after));
             ctx.out(`${a[1]} updated: ${attr}=${value}`);
             return;
         }
-        // 2) 无处理器 -> Phase1 原有白名单规则
+        const prevVal = shape.getAttr ? shape.getAttr(attr) : undefined;
         const success = shape.set(attr, value);
         if (success) {
-            ctx.doc.execute(new txnCommands_1.SetCommand(shape, attr, value));
+            ctx.doc.execute(new txnCommands_1.SetCommand(shape, attr, value, prevVal));
             ctx.out(`${a[1]} updated: ${attr}=${a[3]}`);
         }
         else
@@ -191,8 +198,8 @@ exports.BUILTIN_COMMANDS = [
         const g = ctx.doc.root.find(a[1]);
         if (!g || !(g instanceof Group_1.Group))
             ctx.out(`error: no such container: ${a[1]}`);
-        else if (g.getType() !== 'g')
-            ctx.out(`error: cannot ungroup non-group: ${a[1]}`);
+        else if (g.kind !== 'g')
+            ctx.out(`error: cannot ungroup non-group: ${a[1]}`); // box(kind=box) 等自定义容器一律拒绝
         else {
             ctx.doc.execute(new txnCommands_1.UngroupCommand(ctx.doc.root, a[1]));
             ctx.out(`g#${a[1]} ungrouped`);
@@ -204,6 +211,8 @@ exports.BUILTIN_COMMANDS = [
             ctx.out(`error: no such container: ${a[1]}`);
         else if (!shape)
             ctx.out(`error: no such shape: ${a[2]}`);
+        else if (boxPartBlocked(ctx.doc.root, a[2]))
+            ctx.out(`error: cannot move box part: ${a[2]}`); // 保护 box 不变量
         else {
             ctx.doc.execute(new txnCommands_1.AddToCommand(ctx.doc.root, a[1], a[2]));
             ctx.out(`${a[2]} moved into g#${a[1]}`);
@@ -228,7 +237,6 @@ exports.BUILTIN_COMMANDS = [
             ctx.out(`error: no such shape: ${a[1]}`);
     }, 'back <id>'),
     new C('tree', false, (ctx) => {
-        // 渲染器 + 装饰器；新增标签时此处代码不变（装饰器由注册表提供）
         const renderer = require('./TreeRenderer').TreeRenderer;
         const out = new renderer().render(ctx.doc.root, ctx.doc.canvasW, ctx.doc.canvasH, ctx.decorators.all());
         ctx.out(out);

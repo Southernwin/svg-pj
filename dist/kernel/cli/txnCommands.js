@@ -54,17 +54,17 @@ class ScaleCommand {
     undo() { this.shape.scale(1 / this.factor); }
 }
 exports.ScaleCommand = ScaleCommand;
+// prev 必须由调用方在修改之前取好旧值传进来，保证 undo 能精确回到修改前的状态。
 class SetCommand {
     shape;
     attr;
     value;
     prev;
-    constructor(shape, attr, value) {
+    constructor(shape, attr, value, prev = undefined) {
         this.shape = shape;
         this.attr = attr;
         this.value = value;
-        const s = this.shape;
-        this.prev = typeof s.getAttr === 'function' ? s.getAttr(this.attr) : undefined;
+        this.prev = prev;
     }
     execute() { this.shape.set(this.attr, this.value); }
     undo() { if (this.prev !== undefined)

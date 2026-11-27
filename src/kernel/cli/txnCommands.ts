@@ -35,12 +35,9 @@ export class ScaleCommand implements Command {
   undo() { this.shape.scale(1 / this.factor); }
 }
 
+// prev 必须由调用方在修改之前取好旧值传进来，保证 undo 能精确回到修改前的状态。
 export class SetCommand implements Command {
-  private prev: any;
-  constructor(private shape: Shape, private attr: string, private value: string) {
-    const s: any = this.shape;
-    this.prev = typeof s.getAttr === 'function' ? s.getAttr(this.attr) : undefined;
-  }
+  constructor(private shape: Shape, private attr: string, private value: string, private prev: any = undefined) {}
   execute() { this.shape.set(this.attr, this.value); }
   undo() { if (this.prev !== undefined) this.shape.set(this.attr, String(this.prev)); }
 }

@@ -43,5 +43,6 @@ export class SVGDocument {
     if (c) { c.execute(); this.undoStack.push(c); return true; }
     return false;
   }
-  lock() { this.canUndo = false; this.undoStack.length = 0; this.redoStack.length = 0; }
+  // 只清空撤销栈，不永久禁用撤销：保存之后新做的修改仍然允许 undo 回到保存点
+  lock() { this.undoStack.length = 0; this.redoStack.length = 0; }
 }

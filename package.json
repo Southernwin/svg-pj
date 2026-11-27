@@ -1,20 +1,31 @@
 {
-  "name": "svg-pj",
-  "version": "1.0.0",
-  "description": "",
-  "main": "dist/index.js",
-  "scripts": {
-    "build": "tsc",
-    "test": "node dist/index.js",
-    "check": "node tests/run.js"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "devDependencies": {
-    "@types/node": "^26.6.5",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.7.3"
+  "name": "svg-outline",
+  "displayName": "SVG 文件大纲展示与节点标记（Phase2 VSCode 扩展）",
+  "description": "SVG 文件大纲展示与节点标记 + .svg 文件角标（A.1）",
+  "version": "1.0.1",
+  "publisher": "svgframe",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Visualization"],
+  "activationEvents": [
+    "onLanguage:xml",
+    "onLanguage:svg",
+    "onView:svgOutlineView"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "svgOutline.refresh", "title": "SVG：刷新大纲" },
+      { "command": "svgOutline.toggleMark", "title": "SVG：标记/取消当前行节点" }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "svgOutline", "title": "SVG 大纲", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "svgOutline": [
+        { "id": "svgOutlineView", "name": "SVG 结构" }
+      ]
+    }
   }
 }

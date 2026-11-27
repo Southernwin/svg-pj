@@ -6,7 +6,13 @@
   "publisher": "svgframe",
   "engines": { "vscode": "^1.60.0" },
   "categories": ["Visualization"],
-  "activationEvents": ["onLanguage:xml"],
+  "activationEvents": [
+    "onLanguage:xml",
+    "onLanguage:svg",
+    "onCommand:svgOutline.refresh",
+    "onCommand:svgOutline.toggleMark",
+    "onView:svgOutlineView"
+  ],
   "main": "./extension.js",
   "contributes": {
     "commands": [

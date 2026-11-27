@@ -164,6 +164,40 @@ test('编辑->保存(*消失)->再编辑(出现)->undo回保存点(*消失)', ()
   if (fs.existsSync('_star_test.svg')) fs.unlinkSync('_star_test.svg');
 });
 
+console.log('\n[M] 属性处理器部分修改后抛错 -> 文档与 undo/redo 回滚');
+test('处理器改一半抛错：文档逐字节回到执行前，失败 set 不入 undo/redo', () => {
+  const ctx = freshCtx();
+  run(ctx, 'init 200 200');
+  run(ctx, 'create rect r1 0 0 5 5 red');          // undo 栈此时 = [create]
+  const before = ctx.doc.snapshot();
+
+  // 注册一个"先改文档、再抛错"的属性处理器（命中 r1 的 fill）
+  ctx.attributes.register({
+    name: 'test-attr-boom',
+    priority: 1,
+    handles: (_c, id, attr) => id === 'r1' && attr === 'fill',
+    apply: (_c, id) => {
+      ctx.doc.root.find(id).set('fill', 'HACKED'); // 先做真实修改
+      throw new Error('boom');                    // 再抛错
+    },
+  });
+
+  const cap = capture(ctx);
+  run(ctx, 'set r1 fill blue');                   // 处理器改一半抛错
+  cap.restore();
+
+  // ① 错误正常输出、未被吞
+  assert.ok(cap.buf.some(s => /^error: boom$/.test(s)), 'error not surfaced: ' + cap.buf.join('|'));
+  // ② 文档逐字节回到执行前（catch 里 ctx.doc.restore(before) 生效）
+  assert.strictEqual(ctx.doc.snapshot(), before, 'document not restored after handler throws');
+  // ③ undo 栈未被失败 set 污染：undo 撤销的应是 create -> r1 消失
+  assert.ok(ctx.doc.undo(), 'undo failed');
+  assert.ok(!ctx.doc.root.find('r1'), 'failed set polluted undo stack');
+  // ④ redo 栈同样只认 create：redo 回来 r1
+  assert.ok(ctx.doc.redo(), 'redo failed');
+  assert.ok(ctx.doc.root.find('r1'), 'r1 not back after redo');
+});
+
 console.log('\n[L] box 不变量与读回降级');
 test('删除/移出 box 子件被拒；ungroup 拒绝 box', () => {
   const ctx = freshCtx(); assembleCodePlugins(ctx);

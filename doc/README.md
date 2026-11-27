@@ -1,69 +1,70 @@
-# 架构方案
+# SVG 编辑器 Phase 2：插件实践与插件式重构
 
-## 1. 模块划分
+## 1. 重构前后的架构变化
 
-本项目代码位于 `src/` 目录下，严格遵循“一类一文件”的面向对象设计原则。模块划分及职责如下：
+| 维度 | Phase 1（重构前） | Phase 2（重构后） |
+|------|------------------|------------------|
+| 结构 | 单体内置所有图形/命令，Shape/Rect/Circle 散在 src/ 根 | 拆为 kernel/（内核）+ plugins/（扩展）+ assembly/（装配组合根） |
+| 内核对外 | 直接 new 具体类 | 只通过四类注册表访问扩展，内核不认识任何具体插件 |
+| 扩展方式 | 改内核代码 | 新增一个插件目录即可，内核零改动（开闭原则） |
+| 依赖方向 | 命令与图形互相 import | 都只依赖 PluginContext 与扩展点接口，方向单一 |
 
-- **Shape 接口及实现类 (`Shape.ts`, `Group.ts`)**
-  - **职责**：定义统一的图形接口 `Shape`，声明 `move`、`scale`、`set`、`toSVG` 等核心操作。`BaseShape` 实现了矩形、圆形、线条等基础叶子节点；`Group` 实现了容器节点。负责底层图形数据的存储、坐标计算与 SVG 标签的序列化。
-- **Command 接口及具体命令类 (`Command.ts`)**
-  - **职责**：将所有的图形编辑操作封装为独立的命令对象（如 `AddCommand`, `MoveCommand`, `ScaleCommand`, `DeleteCommand`, `GroupCommand`, `UngroupCommand`, `ZOrderCommand`, `AddToCommand`）。每个命令类都实现了 `execute()` 和 `undo()` 方法。
-- **命令管理器 (`CommandManager.ts`)**
-  - **职责**：维护撤销栈（Undo Stack）和重做栈（Redo Stack），负责接收并执行命令，处理撤销与重做的调度，并在进行 I/O 操作后锁定状态。
-- **主程序/解析器 (`index.ts`)**
-  - **职责**：CLI 交互入口。负责读取用户输入、解析命令字符串、进行正则校验、路由到对应的具体命令，并在终端输出反馈结果。
+重构后目录：
 
-**模块依赖关系图 (Mermaid)**：
-
-```mermaid
-graph TD
-    Index[index.ts CLI入口] -->|实例化并调用| CM[CommandManager]
-    Index -->|创建| Cmd[Command 具体类]
-    Index -->|创建| Shape[BaseShape / Group]
-    CM -->|执行/撤销| Cmd
-    Cmd -->|操作| Shape
-    Cmd -.->|依赖| Group
+```
+src/
+  kernel/          内核：model / host / registry / cli
+    model/         Shape(BaseShape) + Group
+    host/          SVGDocument、PluginContext、undo(Command)、SvgIO
+    registry/      extensionPoints(4 个扩展点) + Registry(4 个注册表)
+    cli/           TreeRenderer、builtinCommands、builtinShapes、txnCommands、Repl
+  assembly/        组合根：codeAssembly(--code) + PluginLoader(--config)
+  plugins/         四个验证插件：shape-box / tree-star / cmd-stats / cmd-dir
 ```
 
-## 2. 设计模式的选择
+## 2. 四个扩展点（extensionPoints）与对应注册表
 
-本系统严格遵循了以下两种设计模式，彻底杜绝了贫血模型和过程式代码：
+| 扩展点 | 作用 | 内核入口 | 注册表 | 由哪个插件验证 |
+|--------|------|----------|--------|----------------|
+| ShapeProvider | 一种图形的创建/读回 | create、read | ShapeProviderRegistry | plugin-shape-box（box 容器图形） |
+| Command | 一条可执行命令 | REPL 命令表 | CommandRegistry | plugin-cmd-stats、plugin-cmd-dir |
+| TreeDecorator | 结构树行尾标签 | tree 渲染 | DecoratorRegistry | plugin-tree-star（*）、box（(box)） |
+| AttributeHandler | 某属性在某图形上的语义 | set | AttributeRegistry | plugin-shape-box（box 的 fill/label） |
 
-**（1）Composite 模式（组合模式）**
-- **落地方式**：定义了统一的 `Shape` 接口。`BaseShape` 作为叶子节点，`Group` 作为树枝节点（内部维护 `Shape[]` 列表）。`Group` 同样实现了 `Shape` 接口的 `move`、`scale` 和 `set` 方法，通过递归遍历子节点来实现整体操作。
-- **效果**：客户端（即命令类）在调用 `shape.move(dx, dy)` 时，无需关心传入的是单个矩形还是一个复杂的嵌套组合体，统一了操作语义。
+设计要点：每个扩展点一个注册表；内核只通过注册表拿到扩展，绝不去 import 具体插件类；因此新增图形/命令/标签/属性时，kernel/ 一行不用改，这正是开闭原则的落点。
 
-**（2）Command 模式（命令模式）**
-- **落地方式**：所有编辑操作都被封装为独立的命令类。例如 `MoveCommand` 记录了目标图形和位移增量，`ScaleCommand` 记录了缩放比例，`SetCommand` 记录了修改前后的属性值。`CommandManager` 负责在每次 `execute` 时压入 Undo 栈，在 `undo` 时弹栈并推入 Redo 栈。
-- **效果**：彻底解耦了“触发操作”的 CLI 和“执行操作”的图形对象，使得撤销（undo）和重做（redo）功能的实现极其清晰和稳健。
+## 3. 插件装配方式（两种方式并存）
 
-## 3. 依赖方向规则
+- 方式 A：代码装配 `node dist/index.js --code`
+  assembly/codeAssembly.ts 显式 import 并 activate 全部内置示例插件（编译期即确定，便于调试）。
+- 方式 B：配置加载 `node dist/index.js --config plugins.config.json`
+  assembly/PluginLoader.ts 读取 plugins.config.json，逐个 require 插件模块并调用其 activate(ctx)。加载器只依赖「模块导出 { manifest, activate }」这一约定，不引用任何具体插件；对加载失败的插件记录错误、不中断其余插件。
 
-- **规则**：`index.ts`（UI层）可以依赖 `CommandManager`、`Command` 和 `Shape` 模块；`CommandManager` 仅依赖 `Command` 接口；具体 `Command` 类依赖 `Shape` 接口；`Shape` 实现类处于最底层，不依赖任何上层模块。
-- **理由**：确保核心业务逻辑（图形状态变化与撤销逻辑）不依赖于命令行输入输出等外部 I/O 细节，符合依赖倒置原则（DIP）。
+每个插件都带 manifest（contributes 声明贡献了哪些 shapes/commands/decorators/attributes），供加载器与文档核对。
 
-## 4. 变化点假设
+## 4. 关键设计决策
 
-- **未来可能增加更多图形类型（如多边形 `polygon`）**：
-  - *预留措施*：提取了 `Shape` 统一接口，并在 `index.ts` 中预留了工厂分派。未来只需新增具体类实现接口，无需修改命令类。
-- **未来可能增加更复杂的属性修改（如渐变色、透明度）**：
-  - *预留措施*：基于 Command 模式，只需扩展 `SetCommand` 的白名单，或新增 `SetGradientCommand`，并在 `CommandManager` 中注册即可，无需改动核心执行器。
-- **未来可能从 CLI 转变为 GUI 界面**：
-  - *预留措施*：业务逻辑全封装在 Command 和 Shape 中，UI 层只需将按钮点击事件转换为对应的 `Command` 对象并传给 `CommandManager` 即可，完全复用底层代码。
+- 命令模式 + 备忘录：所有改文档的操作封装为 undo.Command（execute/undo）压入 SVGDocument.undoStack。属性 set 走扩展点时，用 MementoSetCommand 把一次 set 包成一个快照对（before/after）的 undo 单元，保证「一次编辑一次撤销」。
+- 属性处理器优先级：多个 AttributeHandler 命中同一 (shape,attr) 时按 priority 升序；同级视为歧义并报错，避免未定义行为。
+- 适配器模式：plugin-cmd-dir 用 DirectoryReader 端口把命令与真实文件系统解耦，可用假实现独立测试。
+- 保存点：SVGDocument.savedRoot + markSaved，modified-star 据此判断节点相对上次保存是否改动，逻辑封装在插件内、不侵入内核。
+- 内置能力始终在：禁用任何可选插件也能启动（六种图形 + 全套内置命令），保证 Phase1 行为不回退。
 
-# 过程记录
+## 5. 测试与验证
 
-在项目初期，由于经验不足，一开始试图将所有图形逻辑和判断写在 `index.ts` 中，使用了大量的 `switch-case` 进行类型分发。AI 助手指出这种做法属于典型的“贫血模型”和过程式代码，严重违反了面向对象设计原则。
+自动化测试：npm run build 后执行 npm run check（即 node tests/run.js），覆盖
+(A) 内置能力基线、(B) 代码装配注册、(C) 配置加载器、(D) 功能兼容性（create/set/scale/move/group/undo/tree/save-read 往返）、(E) 开闭原则与模式（box 属性/装饰器、star、stats、dir）、(F) 注册表重复注册异常。
 
-在 AI 的引导下，我们将代码重构为“一类一文件”，引入了多态和 Composite 模式。在实现撤销（undo）功能时，AI 建议不要使用全量快照备份（极耗费内存），而是应用 **Command 模式**，记录每次操作的差异并通过反向执行来实现。经过几次迭代，还逐步完善了 `read` 时的异常处理、`I/O` 操作后的锁栈机制，最终成功搭建了目前这套基于 `CommandManager` 的完整撤销重做架构。
+VSCode 扩展运行截图：见同级 vscode-extension/，在 VSCode 中 F5 运行「SVG 大纲/标记」后截图。
 
-# 一致性自查
+## 6. 与 AI 协作时的检查与修正（如实记录）
 
-1. **模块划分**：实际的 `src/` 目录完全按照架构方案建立（包含 `Shape.ts`, `Command.ts`, `CommandManager.ts`, `Group.ts`, `index.ts`），严格遵守了“一类一文件”的约定。
-2. **依赖方向**：通过检查代码，`index.ts` 导入了 Command 和 Shape 类，而 Shape 类本身没有任何来自上层的导入，依赖方向与方案完全一致，无循环依赖。
+1. 缺件：AI 首次脚本只放了 20 个文件，index.ts/builtinCommands.ts 引用的 SvgIO / txnCommands / builtinShapes / Repl 四个模块没放进去，npm run build 报 6 个 Cannot find module。检查：对照报错清单逐个核对引用；修正：补齐四个模块。
+2. 缺 build/test 脚本：package.json 只有占位 test。检查：npm run 列出仅有 test；修正：补 build:tsc、test、check。
+3. TreeRenderer 路径错：builtinCommands.ts 里写 require('../tree/TreeRenderer')，实际文件在 cli/ 下，tree 命令会运行期崩。检查：与真实文件位置比对；修正：改为 ./TreeRenderer。
+4. tsconfig 缺 outDir：未设 outDir，导致 npm test 找不到 dist/index.js。修正：加 outDir=dist 并 exclude 旧版 Circle.ts/Rect.ts。
+5. 旧接口不兼容：根目录旧 Circle.ts/Rect.ts 缺 Shape 接口要求的 scale/set。检查：确认新架构已用 BaseShape+插件、无引用旧类；修正：编译排除而非删除，行为不受影响。
+6. 加载器缺失：--config 分支引用了 PluginLoader 但文件不存在。修正：补 assembly/PluginLoader.ts 并新增配置加载测试。
+7. AI 声称“已跑通”但无法查看本地仓库：凡 AI 无法真正执行到的结论，一律回到“对照源码逐行核对 + 自动化测试”来验收，而非采信口头保证。
 
-# 质量保证手段
-
-1. **集成测试**：通过在 CLI 终端中手动输入一整套涵盖所有命令的测试序列进行黑盒测试。验证了 `create` (含 `in` 子句)、`move`、`scale`、`set`、`undo/redo`、`group/ungroup`、`addto`、`front` 等命令均能正确改变程序状态，并且 `undo` 能完美回溯。
-2. **序列化与反序列化测试**：通过 `save test.svg` 并立即 `read test.svg`，确认生成的 XML 标签结构合法，且读取解析不报错。
-3. **代码审查**：确认代码中没有出现全局公共数据袋，所有状态（如 Undo 栈、Shape 坐标）均被封装在类的私有属性中，符合面向对象规范。
+> 上述修正已全部落到 npm run check 的自动化用例中，改一处即可回归验证。

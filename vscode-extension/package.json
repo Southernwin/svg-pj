@@ -1,0 +1,27 @@
+{
+  "name": "svg-outline-marker",
+  "displayName": "SVG Outline & Marker",
+  "description": "SVG 文件大纲展示与节点标记（Phase2 VSCode 扩展）",
+  "version": "1.0.0",
+  "publisher": "svgframe",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Visualization"],
+  "activationEvents": ["onLanguage:xml"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "svgOutline.refresh", "title": "SVG: 刷新大纲" },
+      { "command": "svgOutline.toggleMark", "title": "SVG: 标记/取消当前行节点" }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "svgOutline", "title": "SVG 大纲", "icon": "media/icon.svg" }
+      ]
+    },
+    "views": {
+      "svgOutline": [
+        { "id": "svgOutlineView", "name": "SVG 结构" }
+      ]
+    }
+  }
+}

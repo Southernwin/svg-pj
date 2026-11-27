@@ -1,0 +1,16 @@
+{
+  "plugins": [
+    {
+      "module": "./src/plugins/plugin-shape-box"
+    },
+    {
+      "module": "./src/plugins/plugin-tree-star"
+    },
+    {
+      "module": "./src/plugins/plugin-cmd-stats"
+    },
+    {
+      "module": "./src/plugins/plugin-cmd-dir"
+    }
+  ]
+}
